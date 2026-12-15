@@ -1,7 +1,7 @@
 // layout() + check() sur des modeles minimaux et sur les fixtures (sans base ni navigateur : table de chasse Tahoma figee).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout, visibleColumns, shortType } from '../../lib/layout.mjs';
+import { layout, visibleColumns, shortType, packComponents } from '../../lib/layout.mjs';
 import { check } from '../../lib/check.mjs';
 import { mini, loadModel } from './helpers.mjs';
 
@@ -58,6 +58,35 @@ for (const mode of ['all', 'keys', 'names']) {
 }
 
 test('fixture demo avec cadres par domaine : controles OK', async () => ok(await layout(loadModel('demo.model.json'), { mode: 'all', frames: true })));
+
+// Etoile de 10 enfants (hub off : liens traces, une seule composante). NETWORK_SIMPLEX seul les empile dans une couche
+// (490x2770) ; MIN_WIDTH etale les couches (4/2 : 1014x2113, -1/-1 : 1790x817, retenu). Prouve que MIN_WIDTH est essaye,
+// pas que le minimum est choisi.
+test('etoile de 10 enfants : couches etalees (MIN_WIDTH)', async () => {
+  const tables = { p: [] }, rels = [];
+  for (let i = 0; i < 10; i++) { tables['c' + i] = ['p_id', 'a', 'b', 'c', 'd', 'e']; rels.push(['c' + i, 'p_id', 'p', 'id']); }
+  const lay = await layout(mini(tables, rels), { hub: 'off' });
+  assert.ok(lay.height < lay.width * 3, `${Math.round(lay.width)}x${Math.round(lay.height)}`);
+  ok(lay);
+});
+
+// Composante large (a en haut, b dessous a gauche : creux a droite de b, traverse par le lien b -> a) + table isolee s.
+// L'ancien rangement en etageres la mettait sur une rangee sous la composante ; elle doit loger dans le creux, sans toucher
+// table ni segment du lien.
+test('packComponents : table isolee logee dans le creux de la grande composante', () => {
+  const out = {
+    tables: { a: { x: 40, y: 40, w: 2000, h: 100 }, b: { x: 40, y: 300, w: 300, h: 600 }, s: { x: 40, y: 1200, w: 200, h: 100 } },
+    edges: [{ from: 'b', to: 'a', points: [[340, 330], [560, 330], [560, 140]] }], splits: [], width: 2080, height: 1340,
+  };
+  packComponents(out, [{ from: 'b', to: 'a' }]);
+  const { a, b, s } = out.tables, pts = out.edges[0].points;
+  const hit = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+  assert.ok(s.y + s.h <= b.y + b.h, JSON.stringify(out.tables));
+  const seg = (p, q) => ({ x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(p[0] - q[0]) + 1, h: Math.abs(p[1] - q[1]) + 1 });
+  assert.ok(!hit(s, a) && !hit(s, b), JSON.stringify(out.tables));
+  assert.ok(pts.slice(1).every((q, k) => !hit(s, seg(pts[k], q))), JSON.stringify({ s, pts }));
+  assert.ok(out.height <= 40 + 900 + 30 + 40 + 1, `hauteur ${out.height}`);
+});
 
 test('mise en page deterministe', async () => {
   const m = loadModel('demo.model.json');
