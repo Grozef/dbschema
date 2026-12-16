@@ -1,6 +1,6 @@
 // Interactions de la page HTML de dbschema (zoom, survol, panneau, recherche, vues, theme, export PNG).
 // Insere tel quel par lib/render.mjs dans la page ; la CSP de la page autorise ce script par son empreinte sha256.
-// Donnees : bloc JSON d'id dbschema-data (tables, relations, groupes, couleurs, file).
+// Donnees : bloc JSON d'id dbschema-data (tables, relations, groupes, couleurs, domaines d'un agregat, file).
 const D=JSON.parse(document.getElementById('dbschema-data').textContent); // JSON.parse : un nom "__proto__" reste une cle ordinaire
 const main=document.getElementById('main'),stage=document.getElementById('stage'),panel=document.getElementById('panel');
 let view=null,svg=null,k=1,tx=0,ty=0,pinned=null,group=null;
@@ -14,7 +14,8 @@ function fitText(){if(svg.dataset.fitted)return;svg.dataset.fitted=1;const squee
 function show(id){
  document.querySelectorAll('.view').forEach(v=>v.hidden=v.dataset.view!==id);
  view=document.querySelector('.view[data-view="'+id+'"]');svg=view.querySelector('svg');bind();fitText();
- if(pinned)focusTable(pinned);else clear();
+ // filtre actif (domaine ou base de la legende) reapplique sur la nouvelle vue : sinon rien n'est surligne et le survol reste coupe
+ if(pinned)focusTable(pinned);else if(group==='\u0000dom')focusSet(new Set(domTables(document.getElementById('dom').value)));else if(group)focusGroup(group);else clear();
 }
 function currentId(){const m=document.getElementById('mode').value,f=document.getElementById('full'),fr=document.getElementById('frames');
  if(m==='all'&&fr&&fr.checked)return 'all-frames';if(m==='all'&&f&&f.checked)return 'all-full';return m}
@@ -23,7 +24,11 @@ function focusTable(t){clear();main.classList.add('focus');const T=svg.querySele
  svg.querySelectorAll('.rel').forEach(r=>{if(r.dataset.from===t||r.dataset.to===t){r.classList.add('on');for(const n of [r.dataset.from,r.dataset.to]){const N=svg.querySelector('.tbl[data-table="'+CSS.escape(n)+'"]');N&&N.classList.add('nb')}
   const rel=D.relations.find(x=>x.id===r.dataset.rel);if(rel){hlCols(rel.from,rel.columns);hlCols(rel.to,rel.ref_columns)}}})}
 function hlCols(t,cols){for(const c of cols){const e=svg.querySelector('.tbl[data-table="'+CSS.escape(t)+'"] .col[data-col="'+CSS.escape(c)+'"]');e&&e.classList.add('hl')}}
-function focusGroup(g){clear();main.classList.add('focus');const ts=new Set(D.groups[g]||[]);
+function focusGroup(g){focusSet(new Set(D.groups[g]||[]))}
+// domaine d'une base (agregat) : valeur "indice base.indice domaine" de D.domains
+function domTables(v){const [b,d]=v.split('.').map(Number),ds=Object.values(D.domains||{})[b];return ds?Object.values(ds)[d]||[]:[]}
+function resetDom(){const s=document.getElementById('dom');if(s)s.value=''}
+function focusSet(ts){clear();main.classList.add('focus');
  svg.querySelectorAll('.tbl').forEach(T=>{if(ts.has(T.dataset.table))T.classList.add('on')});
  svg.querySelectorAll('.rel').forEach(r=>{if(ts.has(r.dataset.from)&&ts.has(r.dataset.to))r.classList.add('on')})}
 function relRow(r,dir){const other=dir==='out'?r.to:r.from;return '<tr><td><a data-go="'+esc(other)+'">'+esc(other)+'</a></td><td>'+esc((dir==='out'?r.columns:r.ref_columns).join(', '))+' &rarr; '+esc((dir==='out'?r.ref_columns:r.columns).join(', '))+'</td><td>'+esc(r.card_parent)+' : '+esc(r.card_child)+'</td></tr>'}
@@ -46,7 +51,7 @@ function go(t){pinned=t;focusTable(t);tablePanel(t);centerOn(t)}
 function bind(){if(svg.dataset.bound)return;svg.dataset.bound=1;
  svg.querySelectorAll('.tbl').forEach(T=>{T.addEventListener('mouseenter',()=>{if(!pinned&&!group)focusTable(T.dataset.table)});
   T.addEventListener('mouseleave',()=>{if(!pinned&&!group)clear()});
-  T.addEventListener('click',e=>{e.stopPropagation();if(moved)return;pinned=T.dataset.table;group=null;focusTable(pinned);tablePanel(pinned)})});
+  T.addEventListener('click',e=>{e.stopPropagation();if(moved)return;pinned=T.dataset.table;group=null;resetDom();focusTable(pinned);tablePanel(pinned)})});
  svg.querySelectorAll('.rel').forEach(R=>R.addEventListener('click',e=>{e.stopPropagation();if(moved)return;clear();main.classList.add('focus');R.classList.add('on');
   for(const n of [R.dataset.from,R.dataset.to]){const N=svg.querySelector('.tbl[data-table="'+CSS.escape(n)+'"]');N&&N.classList.add('nb')}relPanel(R.dataset.rel)}))}
 panel.addEventListener('click',e=>{if(e.target.classList.contains('x')){panel.hidden=true;pinned=null;clear()}const a=e.target.closest('[data-go]');if(a)go(a.dataset.go)});
@@ -54,7 +59,7 @@ let drag=null,moved=false;
 main.addEventListener('mousedown',e=>{if(e.target.closest('aside'))return;drag={x:e.clientX,y:e.clientY,tx,ty};moved=false;main.classList.add('drag')});
 addEventListener('mousemove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>3)moved=true;tx=drag.tx+dx;ty=drag.ty+dy;apply()});
 addEventListener('mouseup',()=>{drag=null;main.classList.remove('drag');setTimeout(()=>moved=false,0)});
-main.addEventListener('click',e=>{if(moved||e.target.closest('aside'))return;if(!e.target.closest('.tbl,.rel')){pinned=null;group=null;clear();panel.hidden=true;document.querySelectorAll('.lg').forEach(b=>b.classList.remove('on'))}});
+main.addEventListener('click',e=>{if(moved||e.target.closest('aside'))return;if(!e.target.closest('.tbl,.rel')){pinned=null;group=null;clear();panel.hidden=true;resetDom();document.querySelectorAll('.lg').forEach(b=>b.classList.remove('on'))}});
 main.addEventListener('wheel',e=>{if(e.target.closest('aside'))return;e.preventDefault();const r=main.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,f=Math.exp(-e.deltaY*0.0015),nk=Math.min(4,Math.max(0.05,k*f));tx=mx-(mx-tx)*nk/k;ty=my-(my-ty)*nk/k;k=nk;apply()},{passive:false});
 document.getElementById('fit').onclick=fit;
 document.getElementById('zin').onclick=()=>{k*=1.25;apply()};document.getElementById('zout').onclick=()=>{k/=1.25;apply()};
@@ -62,11 +67,14 @@ document.getElementById('mode').onchange=()=>{show(currentId());fit()};
 for(const id of ['full','frames']){const el=document.getElementById(id);if(el)el.onchange=()=>{if(el.checked)for(const o of ['full','frames'])if(o!==id&&document.getElementById(o))document.getElementById(o).checked=false;show(currentId());fit()}}
 document.getElementById('theme').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('dbschema-theme',r.dataset.theme)}catch(e){}};
 try{const t=localStorage.getItem('dbschema-theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}
-document.querySelectorAll('.lg').forEach(b=>b.onclick=()=>{const g=b.dataset.group;document.querySelectorAll('.lg').forEach(x=>x.classList.toggle('on',x===b&&group!==g));group=group===g?null:g;pinned=null;panel.hidden=true;group?focusGroup(group):clear()});
+document.querySelectorAll('.lg').forEach(b=>b.onclick=()=>{const g=b.dataset.group;document.querySelectorAll('.lg').forEach(x=>x.classList.toggle('on',x===b&&group!==g));group=group===g?null:g;pinned=null;panel.hidden=true;resetDom();group?focusGroup(group):clear()});
+const dom=document.getElementById('dom');
+if(dom)dom.onchange=()=>{document.querySelectorAll('.lg').forEach(b=>b.classList.remove('on'));pinned=null;panel.hidden=true;
+ if(dom.value){group='\u0000dom';focusSet(new Set(domTables(dom.value)))}else{group=null;clear()}};
 const q=document.getElementById('q');
 q.addEventListener('input',()=>{const s=q.value.trim().toLowerCase();svg.querySelectorAll('.tbl').forEach(T=>{const t=T.dataset.table,cols=D.tables[t].columns.map(c=>c.name);T.classList.toggle('match',!!s&&(t.toLowerCase().includes(s)||cols.some(c=>c.toLowerCase().includes(s))))})});
 q.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const s=q.value.trim().toLowerCase();const t=Object.keys(D.tables).find(t=>t.toLowerCase()===s)||Object.keys(D.tables).find(t=>t.toLowerCase().includes(s))||Object.keys(D.tables).find(t=>D.tables[t].columns.some(c=>c.name.toLowerCase().includes(s)));if(t)go(t)});
-addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=null;group=null;clear();panel.hidden=true;document.querySelectorAll('.lg').forEach(b=>b.classList.remove('on'))}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){pinned=null;group=null;clear();panel.hidden=true;resetDom();document.querySelectorAll('.lg').forEach(b=>b.classList.remove('on'))}});
 document.getElementById('png').onclick=()=>{const dark=document.documentElement.dataset.theme==='dark';
  // le SVG exporte est isole (pas de :root[data-theme]) : les regles du theme sombre y sont recopiees sans ce prefixe
  const css=[...document.styleSheets].flatMap(s=>[...s.cssRules].map(r=>r.cssText)).filter(t=>t.includes('.erd')).filter(t=>dark||!t.includes('data-theme')).map(t=>t.replace(/:root\[data-theme="?dark"?\]\s*/g,'')).join('\n');

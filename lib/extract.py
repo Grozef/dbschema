@@ -164,7 +164,7 @@ def read_model(db):
                 for c in model['tables'][t]['columns']:
                     if c['name'] == i['columns'][0]:
                         c['unique'] = True
-    fks = {}
+    fks, ext = {}, {}
     for k in kcu:
         # FK vers une autre base : rien a dessiner ici. Serveur sensible a la casse (Linux, lower_case_table_names=0) : « Shop »
         # et « shop » sont deux bases (verifie sur MySQL 8.4 : la FK passait pour interne, vers une table absente -> crash ELK).
@@ -175,20 +175,31 @@ def read_model(db):
         to = k['ref_table'] if sensitive else next((t for t in model['tables'] if t.lower() == k['ref_table'].lower()), None)
         if not same or to not in model['tables']:
             model['external_fks'].append('%s.%s -> %s.%s' % (k['table'], k['column'], k['ref_schema'], k['ref_table']))
+            # forme structuree : --aggregate en fait une relation si la base cible fait partie de l'agregat (noms compares comme
+            # le serveur : case_sensitive)
+            e = ext.setdefault((k['table'], k['name']), {'name': k['name'], 'from': k['table'], 'ref_schema': k['ref_schema'], 'to': k['ref_table'],
+                                                        'columns': [], 'ref_columns': [], 'on_update': k['on_update'], 'on_delete': k['on_delete'],
+                                                        'case_sensitive': sensitive})
+            e['columns'].append(k['column']); e['ref_columns'].append(k['ref_column'])
             continue
         f = fks.setdefault((k['table'], k['name']), {'name': k['name'], 'from': k['table'], 'to': to,
                                                      'columns': [], 'ref_columns': [], 'on_update': k['on_update'], 'on_delete': k['on_delete']})
         f['columns'].append(k['column']); f['ref_columns'].append(k['ref_column'])
-    for (t, _), f in fks.items():
+    def cards(t, f, mark):
         tcols = {c['name']: c for c in model['tables'][t]['columns']}
-        for cn in f['columns']:
-            tcols[cn]['fk'] = True
+        if mark:
+            for cn in f['columns']:
+                tcols[cn]['fk'] = True
         mandatory = all(not tcols[cn]['nullable'] for cn in f['columns'])
         # Cote enfant <= 1 si un index UNIQUE (PK comprise) est inclus dans les colonnes de la FK
         one_child = any(i['unique'] and set(i['columns']) <= set(f['columns']) for i in model['tables'][t]['indexes'])
         f['card_parent'] = '1' if mandatory else '0..1'
         f['card_child'] = '0..1' if one_child else '0..N'
-        model['relations'].append(f)
+        return f
+    for (t, _), f in fks.items():
+        model['relations'].append(cards(t, f, True))
+    # colonnes non marquees fk ici : seul --aggregate, s'il dessine la relation, les marque
+    model['external_relations'] = [cards(t, e, False) for (t, _), e in ext.items() if t in model['tables']]
     return model
 
 

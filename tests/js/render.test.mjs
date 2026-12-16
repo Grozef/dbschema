@@ -70,6 +70,25 @@ test('page interactive : 1 script executable + 1 bloc de donnees, jamais referme
   assert.equal(D.file, '_script_script_alert_3_script_'); // titre '</script><script>alert(3)</script>', [^\w.-]+ -> _
 });
 
+test('agregat : filtre de domaines par base (noms echappes), cadres par base ; source seule : ni filtre ni libelle agregat', async () => {
+  const m = mini({ a_users: [], b_posts: ['u'] }, [], { A: ['a_users'], [EVIL_T]: ['b_posts'] });
+  m.domains = { A: { COMPTES: ['a_users'] }, [EVIL_T]: { [EVIL_S]: ['b_posts'] }, VIDE: {} };
+  m.source = { kind: 'aggregate', parts: [] };
+  const lay = await layout(m);
+  const views = [{ id: 'all', label: 'Toutes', layout: lay }, { id: 'all-frames', label: 'Cadres', layout: lay }];
+  const html = interactivePage(m, views, { title: 'agg' });
+  const sel = between(html, '<select id="dom" title="Domaine d\'une base">', '</select>');
+  assert.ok(sel.startsWith('<option value="">tous les domaines</option>'));
+  assert.ok(sel.includes('<optgroup label="A"><option value="0.0">COMPTES</option></optgroup>'));
+  assert.ok(sel.includes('<optgroup label="&lt;img src=x onerror=alert(1)&gt;"><option value="1.0">&lt;/script&gt;'));
+  assert.ok(!sel.includes('VIDE'), 'base sans domaine : pas de groupe vide');
+  assert.ok(html.includes('cadres par base') && !html.includes('cadres par domaine'));
+  assert.deepEqual(JSON.parse(between(html, '<script type="application/json" id="dbschema-data">')).domains, m.domains);
+  delete m.domains; delete m.source;
+  const single = interactivePage(m, views, { title: 'x' });
+  assert.ok(!single.includes('id="dom"') && single.includes('cadres par domaine'));
+});
+
 test('page statique (PNG) : meme echappement', async () => {
   const { m, lay } = await evil();
   const html = staticPage(m, lay);

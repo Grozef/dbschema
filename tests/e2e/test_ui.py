@@ -95,6 +95,70 @@ def test_legende_domaine(ui):
     assert ui.locator('.view[data-view="all"] .tbl.on').count() == ui.info['gn']
 
 
+def test_pas_de_filtre_de_domaines_hors_agregat(ui):
+    assert ui.locator('#dom').count() == 0
+
+
+@pytest.fixture
+def agg_ui(page, agg_demo):
+    page.goto((agg_demo['out'] / 'AGG.html').as_uri())
+    page.wait_for_timeout(300)
+    yield page
+    assert page.errors == [], page.errors
+
+
+ON = "() => [...document.querySelectorAll('.view:not([hidden]) .tbl.on')].map(t => t.dataset.table).sort()"
+
+
+def test_agregat_filtre_domaine(agg_ui):
+    """Un domaine d'une base : ses tables surlignees, et seulement elles ; Echap remet a zero (filtre compris)."""
+    v, tables = agg_ui.evaluate('''() => { const s = document.querySelector('#dom option[value]:not([value=""])');
+      return [s.value, Object.values(Object.values(D.domains)[+s.value.split('.')[0]])[+s.value.split('.')[1]]]; }''')
+    agg_ui.select_option('#dom', v)
+    agg_ui.wait_for_timeout(100)
+    assert agg_ui.evaluate(ON) == sorted(tables) and agg_ui.locator('main.focus').count() == 1
+    agg_ui.keyboard.press('Escape')
+    assert agg_ui.evaluate(ON) == [] and agg_ui.eval_on_selector('#dom', 'e => e.value') == ''
+
+
+def test_agregat_clic_dans_le_vide_remet_le_filtre(agg_ui):
+    agg_ui.select_option('#dom', agg_ui.eval_on_selector('#dom option[value]:not([value=""])', 'e => e.value'))
+    agg_ui.mouse.click(5, 990)  # bas de la zone de dessin : hors de toute table et de tout lien
+    agg_ui.wait_for_timeout(100)
+    assert agg_ui.evaluate(ON) == [] and agg_ui.eval_on_selector('#dom', 'e => e.value') == ''
+
+
+def test_agregat_clic_sur_une_table_remet_le_filtre(agg_ui):
+    agg_ui.select_option('#dom', agg_ui.eval_on_selector('#dom option[value]:not([value=""])', 'e => e.value'))
+    agg_ui.click('#fit')
+    agg_ui.locator('.view:not([hidden]) .tbl').first.click()
+    agg_ui.wait_for_timeout(100)
+    assert agg_ui.eval_on_selector('#dom', 'e => e.value') == '' and agg_ui.locator('#panel').is_visible()
+
+
+def test_agregat_changement_de_vue_garde_le_domaine(agg_ui):
+    v = agg_ui.eval_on_selector('#dom option[value]:not([value=""])', 'e => e.value')
+    agg_ui.select_option('#dom', v)
+    before = agg_ui.evaluate(ON)
+    agg_ui.select_option('#mode', 'keys')
+    agg_ui.wait_for_timeout(150)
+    assert before and agg_ui.evaluate(ON) == before and agg_ui.eval_on_selector('#dom', 'e => e.value') == v
+
+
+def test_agregat_legende_base_remet_le_filtre(agg_ui):
+    agg_ui.select_option('#dom', agg_ui.eval_on_selector('#dom option[value]:not([value=""])', 'e => e.value'))
+    agg_ui.click('.lg[data-group="EDGE"]')
+    agg_ui.wait_for_timeout(100)
+    assert len(agg_ui.evaluate(ON)) == agg_ui.evaluate('D.groups.EDGE.length') and agg_ui.eval_on_selector('#dom', 'e => e.value') == ''
+
+
+def test_agregat_cadres_par_base(agg_ui):
+    agg_ui.check('#frames')
+    agg_ui.wait_for_timeout(150)
+    assert agg_ui.locator('.view[data-view="all-frames"]').is_visible()
+    assert 'cadres par base' in agg_ui.locator('header').inner_text()
+
+
 def test_theme_sombre(ui):
     ui.click('#theme')
     ui.wait_for_timeout(150)

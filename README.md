@@ -89,6 +89,24 @@ Options :
 - `--cards` : cardinalités que le schéma ne peut pas exprimer, par exemple `{"orders.customer_id": {"child": "1..N"}}`.
 - `--hub K` : une table référencée par plus de K clés étrangères (8 par défaut) a ses liens dessinés en amorces étiquetées (`→ users`). C'est l'équivalent du *split* de Workbench.
 
+### Plusieurs bases dans un diagramme
+
+```bash
+bash ~/.claude/skills/dbschema/dbschema.sh all --aggregate bases.json --out sortie --name TOUTES_LES_BASES
+```
+
+`bases.json` décrit les sources ; chacune est extraite comme si elle était seule, avec ses propres garde-fous :
+
+```json
+{"sources": [
+  {"label": "BOUTIQUE", "prefix": "shop_", "laravel": "../boutique", "trust_repo": true, "groups": "boutique.groups.json"},
+  {"label": "COMPTA", "prefix": "cpt_", "db": "compta"},
+  {"label": "ARCHIVES", "prefix": "arc_", "sql": "archives.sql"}
+]}
+```
+
+Les tables sont préfixées par source (`shop_users`, `cpt_users`...). Chaque base a sa couleur et son cadre ; les domaines (`groups`) de chaque base deviennent un filtre « tous les domaines » dans le HTML. Une clé étrangère d'une base `db` vers une autre base `db` du manifeste est dessinée entre les deux. Le SQL livré est la concaténation des sources, noms préfixés.
+
 ## Autres frameworks
 
 Pour Symfony, Django, Rails, Prisma ou tout autre outil de migrations, lancez vos migrations sur votre base de développement comme d'habitude, puis lisez-la avec `--db`. Le skill n'exécute alors aucun code du projet.
@@ -154,8 +172,8 @@ Chaque test a un délai de 10 minutes (`pytest-timeout`) et chaque job de CI un 
 | Dossier | Marqueur | Contenu |
 |---|---|---|
 | `tests/js/` | `node:test` | mise en page, contrôles (avec des mutations qui doivent les faire échouer), échappement du SVG et du HTML |
-| `tests/unit/` | `unit` | filtre SQL, binaires et connexion, modèle et cardinalités sur des données injectées, `--cards`, Laravel, Workbench et `.mwb` |
-| `tests/functional/` | `functional` | extraction sur un vrai serveur, modèle identique quel que soit le serveur, aller-retour SQL, `--db` en lecture seule |
+| `tests/unit/` | `unit` | filtre SQL, binaires et connexion, modèle et cardinalités sur des données injectées, `--cards`, Laravel, Workbench et `.mwb`, manifeste et fusion de `--aggregate` |
+| `tests/functional/` | `functional` | extraction sur un vrai serveur, modèle identique quel que soit le serveur, aller-retour SQL, `--db` en lecture seule, agrégat (aller-retour, FK entre deux bases) |
 | `tests/e2e/` | `e2e` | `dbschema.sh all` de bout en bout, PNG, script Workbench, `.mwb`, interface sous Playwright, débordements, mode sans navigateur |
 | `tests/perf/` | `perf` | schémas générés de 25, 100 et 250 tables, budgets de temps et de taille (`budgets.json`) bloquants en CI Linux ; ailleurs, mesures affichées sans budget |
 | `tests/security/` | `security` | utilisateur jetable contre une base témoin, constats des audits, fuzz du filtre (2 000 scripts), XSS dans le navigateur, arguments piégés |

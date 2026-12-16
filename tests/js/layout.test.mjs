@@ -59,6 +59,32 @@ for (const mode of ['all', 'keys', 'names']) {
 
 test('fixture demo avec cadres par domaine : controles OK', async () => ok(await layout(loadModel('demo.model.json'), { mode: 'all', frames: true })));
 
+// Agregat : 5 bases sans lien entre elles, une par cadre. ELK aligne les cadres sans lien sur une seule file (2476x19982 sur
+// 5 bases reelles le 2026-12-16 ; ici 5 etoiles de 10 tables : 4130x1132 sans rangement, 2784x2032 avec) : les cadres sont
+// ranges comme des composantes, cadre entier deplace avec ses tables.
+test('cadres sans lien entre eux : ranges en paysage, chaque cadre contient ses tables, controles OK', async () => {
+  const tables = {}, rels = [], groups = {};
+  for (let g = 0; g < 5; g++) {
+    groups['G' + g] = [];
+    for (let i = 0; i < 10; i++) {
+      const t = `g${g}_t${i}`;
+      tables[t] = i ? ['p_id', 'x', 'y'] : ['a', 'b', 'c'];
+      groups['G' + g].push(t);
+      if (i) rels.push([t, 'p_id', `g${g}_t0`, 'id']);
+    }
+  }
+  const lay = await layout(mini(tables, rels, groups), { mode: 'all', frames: true });
+  ok(lay);
+  assert.ok(lay.width / lay.height >= 0.5 && lay.width / lay.height <= 2, `${lay.width}x${lay.height}`);
+  const fr = Object.entries(lay.groups);
+  assert.equal(fr.length, 5);
+  for (const [g, r] of fr) for (const t of groups[g]) {
+    const b = lay.tables[t];
+    assert.ok(b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h, `${t} hors de ${g}`);
+  }
+  for (const [g, a] of fr) for (const [h, b] of fr) if (g < h) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${g} chevauche ${h}`);
+});
+
 // Etoile de 10 enfants (hub off : liens traces, une seule composante). NETWORK_SIMPLEX seul les empile dans une couche
 // (490x2770) ; MIN_WIDTH etale les couches (4/2 : 1014x2113, -1/-1 : 1790x817, retenu). Prouve que MIN_WIDTH est essaye,
 // pas que le minimum est choisi.

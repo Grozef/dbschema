@@ -115,6 +115,18 @@ def demo(db, bash, tmp_path_factory):
 
 
 @pytest.fixture(scope='session')
+def agg_demo(db, bash, tmp_path_factory):
+    """dbschema.sh all --aggregate : demo (avec groupes, donc domaines) + edge-cases, une fois pour toute la session."""
+    d = tmp_path_factory.mktemp('aggdemo')
+    (d / 'm.json').write_text(json.dumps({'sources': [
+        {'label': 'DEMO', 'prefix': 'd_', 'sql': os.path.join(FIX, 'demo.sql'), 'groups': os.path.join(FIX, 'demo.groups.json')},
+        {'label': 'EDGE', 'prefix': 'e_', 'sql': os.path.join(FIX, 'edge-cases.sql')}]}), encoding='utf-8')
+    code, out = run([bash, os.path.join(ROOT, 'dbschema.sh'), 'all', '--aggregate', str(d / 'm.json'), '--out', str(d / 'out'), '--name', 'AGG'])
+    assert code == 0, out[-1500:]
+    return {'dir': d, 'out': d / 'out', 'log': out}
+
+
+@pytest.fixture(scope='session')
 def browser(chrome):
     """Chromium pilote par Playwright, sur le navigateur installe (le meme que build.mjs)."""
     try:
