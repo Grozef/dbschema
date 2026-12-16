@@ -3,6 +3,7 @@
 # Usage :
 #   dbschema.sh all  (--sql F | --laravel DIR | --db NOM) --out DIR --name NOM [--groups F.json] [--cards F.json] [--frames]
 #                    [--hub K|off] [--title "..."] [--mwb MODELE.mwb] [--trust-repo] [--keep-framework]
+#   dbschema.sh all  --aggregate MANIFESTE.json --out DIR --name NOM [--hub K|off] [--title "..."]   plusieurs bases, une couleur par base
 #   dbschema.sh test [options pytest]   tests du skill : node:test (tests/js) puis pytest (ex. -m unit, -m "not perf")
 # Ecritures BDD : uniquement dans des bases jetables zz_dbschema_* (supprimees en fin d'extraction, meme en erreur).
 # Workbench n'est jamais lance (mono-instance : un --run-script part dans la session ouverte de l'utilisateur).
@@ -28,10 +29,11 @@ case "$cmd" in
   *) sed -n '2,9p' "$0"; exit 2 ;;
 esac
 
-src=() out="" name="" groups="" cards="" frames="" hub="" title="" mwb="" trust="" keep=""
+src=() out="" name="" groups="" cards="" frames="" hub="" title="" mwb="" trust="" keep="" agg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --sql|--laravel|--db) [ ${#src[@]} -eq 0 ] || die "une seule source (${src[0]} deja donnee, puis $1)"; src=("$1" "$2"); shift 2 ;;
+    --aggregate) agg="$2"; shift 2 ;;
     --keep-framework) keep="--keep-framework"; shift ;;
     --out) out="$2"; shift 2 ;;
     --name) name="$2"; shift 2 ;;
@@ -45,16 +47,32 @@ while [ $# -gt 0 ]; do
     *) die "option inconnue : $1" ;;
   esac
 done
-[ ${#src[@]} -eq 2 ] || die "source manquante (--sql | --laravel | --db)"
+if [ -n "$agg" ]; then
+  # sources, groupes, cartes, --trust-repo et --keep-framework sont dans le manifeste, par source
+  [ ${#src[@]} -eq 0 ] || die "--aggregate exclut ${src[0]} (les sources sont dans le manifeste)"
+  for o in "$groups:--groups" "$cards:--cards" "$trust:--trust-repo" "$keep:--keep-framework"; do
+    [ "${o%:*}" = "" ] || die "--aggregate : ${o##*:} se donne par source dans le manifeste"
+  done
+  [ -z "$mwb" ] || die "--aggregate : --mwb refuse (le modele Workbench n'a pas les noms prefixes)"
+  frames="--frames"  # un cadre par base
+else
+  [ ${#src[@]} -eq 2 ] || die "source manquante (--sql | --laravel | --db | --aggregate)"
+fi
 [[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != .* ]] || die "--name : lettres, chiffres, . _ - seulement (pas de chemin)"
 [[ -z "$hub" || "$hub" =~ ^--hub=([0-9]+|off)$ ]] || die "--hub : un nombre ou off"
 [ -n "$out" ] && [ -n "$name" ] || die "--out et --name obligatoires"
 [ -d "$SKILL/node_modules/elkjs" ] || (cd "$SKILL" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null) || die "npm ci a echoue dans $SKILL"
+# manifeste valide AVANT de creer le dossier de sortie (un manifeste refuse ne laisse rien)
+[ -z "$agg" ] || "${PY[@]}" "$SKILL/lib/aggregate.py" "$agg" --check || exit 2
 mkdir -p "$out/_build"
 debut="$out/_build/.debut"; : > "$debut"  # repere de date : un livrable plus ancien vient d'une execution precedente
 
 echo "== extraction"
-"${PY[@]}" "$SKILL/lib/extract.py" "${src[@]}" --out "$out/_build/model.json" --sql-out "$out/$name.sql" ${groups:+--groups "$groups"} ${cards:+--cards "$cards"} ${trust:+"$trust"} ${keep:+"$keep"}
+if [ -n "$agg" ]; then
+  "${PY[@]}" "$SKILL/lib/aggregate.py" "$agg" --build "$out/_build" --out "$out/_build/model.json" --sql-out "$out/$name.sql"
+else
+  "${PY[@]}" "$SKILL/lib/extract.py" "${src[@]}" --out "$out/_build/model.json" --sql-out "$out/$name.sql" ${groups:+--groups "$groups"} ${cards:+--cards "$cards"} ${trust:+"$trust"} ${keep:+"$keep"}
+fi
 
 echo "== mise en page, controles, rendus"
 node "$SKILL/lib/build.mjs" "$out/_build/model.json" "$out" "$name" ${frames:+"$frames"} ${hub:+"$hub"} --title="${title:-$name}"

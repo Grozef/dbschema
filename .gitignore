@@ -4,3 +4,8 @@ __pycache__/
 _build/
 .coverage
 .coverage.*
+
+# Claude context files
+documentation_claude/SESSION.md
+documentation_claude/CONTEXT.md
+documentation_claude/DECISIONS.md

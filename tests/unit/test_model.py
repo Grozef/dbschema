@@ -75,6 +75,15 @@ def test_fk_externe_non_dessinee(model):
     assert model['external_fks'] == ['ext.u_id -> autre_base.users']
 
 
+def test_fk_externe_structuree_pour_l_agregat(model):
+    """--aggregate relie la FK si autre_base fait partie de l'agregat ; une source seule ne marque pas la colonne fk."""
+    e, = model['external_relations']
+    assert (e['name'], e['from'], e['ref_schema'], e['to'], e['columns'], e['ref_columns']) == \
+        ('f_ext', 'ext', 'autre_base', 'users', ['u_id'], ['id'])
+    assert (e['card_parent'], e['card_child']) == ('1', '0..N')
+    assert not next(c for c in model['tables']['ext']['columns'] if c['name'] == 'u_id')['fk']
+
+
 def test_drapeaux_colonnes(model):
     c = {x['name']: x for x in model['tables']['one']['columns']}
     assert c['id']['pk'] and c['p_id']['fk'] and c['p_id']['unique'] and not c['id']['fk']

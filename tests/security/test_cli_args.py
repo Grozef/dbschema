@@ -37,6 +37,29 @@ def test_source_manquante(bash, tmp_path):
     assert code == 2 and 'source manquante' in out
 
 
+@pytest.mark.parametrize('extra,msg', [
+    (['--sql', 'a.sql'], 'exclut --sql'), (['--groups', 'g.json'], '--groups se donne par source'),
+    (['--cards', 'c.json'], '--cards se donne par source'), (['--trust-repo'], '--trust-repo se donne par source'),
+    (['--keep-framework'], '--keep-framework se donne par source'), (['--mwb', 'm.mwb'], '--mwb refuse'),
+], ids=['source', 'groups', 'cards', 'trust', 'keep', 'mwb'])
+def test_aggregate_options_exclues(bash, tmp_path, extra, msg):
+    """--aggregate : sources et reglages par source viennent du manifeste ; refus avant toute extraction ni ecriture."""
+    code, out = run([bash, os.path.join(ROOT, 'dbschema.sh'), 'all', '--aggregate', str(tmp_path / 'm.json'), *extra,
+                     '--out', str(tmp_path / 'o'), '--name', 'X'])
+    assert code == 2 and msg in out, out[-300:]
+    assert not (tmp_path / 'o').exists()
+
+
+def test_aggregate_manifeste_refuse_rien_d_ecrit(bash, tmp_path):
+    """Manifeste valide avant de creer le dossier de sortie : un refus ne laisse ni dossier ni _build."""
+    m = tmp_path / 'm.json'
+    m.write_text('{"sources": [{"label": "A\\nDROP DATABASE x; --", "prefix": "a_", "db": "x"}, {"label": "B", "prefix": "b_", "db": "y"}]}',
+                 encoding='utf-8')
+    code, out = run([bash, os.path.join(ROOT, 'dbschema.sh'), 'all', '--aggregate', str(m), '--out', str(tmp_path / 'o'), '--name', 'X'])
+    assert code == 2 and 'caractere de controle' in out, out[-300:]
+    assert not (tmp_path / 'o').exists()
+
+
 def test_commande_inconnue(bash):
     code, out = run([bash, os.path.join(ROOT, 'dbschema.sh'), 'rm', '-rf'])
     assert code == 2 and 'Usage' in out
