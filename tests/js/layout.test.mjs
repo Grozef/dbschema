@@ -1,7 +1,7 @@
 // layout() + check() sur des modeles minimaux et sur les fixtures (sans base ni navigateur : table de chasse Tahoma figee).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { layout, visibleColumns, shortType, packComponents } from '../../lib/layout.mjs';
+import { layout, visibleColumns, shortType, packComponents, footprint } from '../../lib/layout.mjs';
 import { check } from '../../lib/check.mjs';
 import { mini, loadModel } from './helpers.mjs';
 
@@ -67,6 +67,47 @@ test('etoile de 10 enfants : couches etalees (MIN_WIDTH)', async () => {
   for (let i = 0; i < 10; i++) { tables['c' + i] = ['p_id', 'a', 'b', 'c', 'd', 'e']; rels.push(['c' + i, 'p_id', 'p', 'id']); }
   const lay = await layout(mini(tables, rels), { hub: 'off' });
   assert.ok(lay.height < lay.width * 3, `${Math.round(lay.width)}x${Math.round(lay.height)}`);
+  ok(lay);
+});
+
+// Encombrement : a ecran 16:10 egal, la mise en page de plus petite surface gagne (l'ancien score max(largeur, hauteur x 1,6)
+// les jugeait egales) ; un portrait de surface moindre perd contre un paysage.
+test('footprint : les deux dimensions comptent, le portrait reste ecarte', () => {
+  assert.ok(footprint(2811, 800) < footprint(2811, 1661));
+  assert.ok(footprint(1700, 1750) < footprint(2800, 1750));
+  assert.ok(footprint(1790, 817) < footprint(490, 2770));
+});
+
+// 6 tables liees + 2 sans lien. Score a une dimension : 1310x896 ; avec la surface : 1100x896 (meme hauteur, moins large).
+test('mise en page de plus petite surface retenue a hauteur egale', async () => {
+  const lay = await layout(mini({ t0: ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'], t1: ['f0', 'c0', 'c1', 'c2'],
+    t2: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'], t3: ['f0', 'f1', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5'],
+    t4: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'], t5: ['f0', 'c0'], s0: ['c0', 'c1', 'c2', 'c3'], s1: ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'] },
+  [['t1', 'f0', 't0', 'id'], ['t2', 'f0', 't1', 'id'], ['t3', 'f0', 't0', 'id'], ['t3', 'f1', 't0', 'id'], ['t4', 'f0', 't1', 'id'], ['t5', 'f0', 't2', 'id']]), { hub: 'off' });
+  assert.ok(lay.width < 1200 && lay.height < 950, `${Math.round(lay.width)}x${Math.round(lay.height)}`);
+  ok(lay);
+});
+
+// 8 tables liees, une seule composante (aucun rangement) : seul le choix entre les couches candidates joue. Deux candidats de
+// meme largeur 1270 : 772 de haut pour l'ancien score (ecran 16:10 egal, premier garde), 731 avec la surface.
+test('choix des couches : a largeur egale, le candidat le moins haut est retenu', async () => {
+  const lay = await layout(mini({ t0: ['c0', 'c1', 'c2', 'c3'], t1: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4'], t2: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4'],
+    t3: ['f0', 'c0'], t4: ['f0', 'c0', 'c1'], t5: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'], t6: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5'],
+    t7: ['f0', 'f1', 'c0', 'c1', 'c2', 'c3', 'c4'] },
+  [['t1', 'f0', 't0', 'id'], ['t2', 'f0', 't0', 'id'], ['t3', 'f0', 't0', 'id'], ['t4', 'f0', 't2', 'id'], ['t5', 'f0', 't1', 'id'], ['t6', 'f0', 't4', 'id'],
+    ['t7', 'f0', 't6', 'id'], ['t7', 'f1', 't5', 'id']]), { hub: 'off' });
+  assert.ok(lay.width < 1300 && lay.height < 750, `${Math.round(lay.width)}x${Math.round(lay.height)}`);
+  ok(lay);
+});
+
+// 6 tables liees + 3 sans lien : le rangement dans les creux est garde s'il reduit l'encombrement (1010x819). Juge a l'ancien
+// score, il etait annule et la mise en page d'ELK restait (1100x850).
+test('rangement des tables sans lien garde quand il reduit la surface', async () => {
+  const lay = await layout(mini({ t0: ['c0', 'c1', 'c2', 'c3', 'c4', 'c5'], t1: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5'], t2: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4'],
+    t3: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4'], t4: ['f0', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5'], t5: ['f0', 'f1', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'],
+    s0: ['c0', 'c1', 'c2', 'c3'], s1: ['c0', 'c1', 'c2', 'c3'], s2: ['c0', 'c1'] },
+  [['t1', 'f0', 't0', 'id'], ['t2', 'f0', 't0', 'id'], ['t3', 'f0', 't1', 'id'], ['t4', 'f0', 't1', 'id'], ['t5', 'f0', 't2', 'id'], ['t5', 'f1', 't3', 'id']]), { hub: 'off' });
+  assert.ok(lay.width < 1050 && lay.height < 835, `${Math.round(lay.width)}x${Math.round(lay.height)}`);
   ok(lay);
 });
 
